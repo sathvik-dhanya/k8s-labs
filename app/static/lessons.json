@@ -1,0 +1,630 @@
+{
+  "lessons": [
+    {
+      "title": "1. Cluster & Nodes",
+      "intro": "A Kubernetes cluster is a set of machines (nodes). Here each node is a Docker container run by k3d.",
+      "docs": [
+        {"title": "Cluster architecture", "url": "https://kubernetes.io/docs/concepts/architecture/"},
+        {"title": "Nodes", "url": "https://kubernetes.io/docs/concepts/architecture/nodes/"}
+      ],
+      "steps": [
+        {
+          "cmd": "kubectl cluster-info",
+          "why": "kubectl asks the API server (the cluster's front door) where it lives."
+        },
+        {
+          "cmd": "kubectl get nodes",
+          "why": "Lists the machines. One control-plane node schedules work; agent nodes run it. See them appear at the top of the diagram."
+        },
+        {
+          "cmd": "kubectl get nodes -o wide",
+          "why": "Same list with IPs, OS and container runtime."
+        }
+      ]
+    },
+    {
+      "title": "2. Pods",
+      "intro": "A Pod is the smallest unit: one or more containers sharing a network. Watch it land on a node.",
+      "docs": [
+        {"title": "Pods", "url": "https://kubernetes.io/docs/concepts/workloads/pods/"}
+      ],
+      "steps": [
+        {
+          "cmd": "kubectl run hello --image=nginx:1.30",
+          "why": "The API server stores a Pod; the scheduler picks a node; that node's kubelet pulls the image and starts it (Pending \u2192 Running)."
+        },
+        {
+          "cmd": "kubectl get pods -o wide",
+          "why": "Shows status and which node runs the pod."
+        },
+        {
+          "cmd": "kubectl describe pod hello",
+          "why": "The Events section at the bottom tells the story: Scheduled, Pulling, Started."
+        },
+        {
+          "cmd": "kubectl logs hello",
+          "why": "Reads the container's stdout (if it errors with ContainerCreating, wait until the pod is Running and retry)."
+        },
+        {
+          "cmd": "kubectl delete pod hello",
+          "why": "A bare pod is gone for good: nothing recreates it. Next lesson fixes that."
+        }
+      ]
+    },
+    {
+      "title": "3. Deployments",
+      "intro": "A Deployment keeps N identical pods running via a ReplicaSet. It heals itself.",
+      "docs": [
+        {"title": "Deployments", "url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"},
+        {"title": "ReplicaSet", "url": "https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/"}
+      ],
+      "steps": [
+        {
+          "cmd": "kubectl create deployment web --image=nginx:1.30 --replicas=2",
+          "why": "Creates Deployment \u2192 ReplicaSet \u2192 2 Pods. The diagram shows that ownership chain."
+        },
+        {
+          "cmd": "kubectl get deployments,replicasets,pods",
+          "why": "Three layers, all created from one command."
+        },
+        {
+          "cmd": "kubectl delete pod -l app=web --wait=false",
+          "why": "You kill the pods; the ReplicaSet notices fewer than 2 exist and creates replacements immediately."
+        }
+      ]
+    },
+    {
+      "title": "4. Services",
+      "intro": "Pods come and go with new IPs. A Service gives them one stable name and load-balances across matching pods.",
+      "docs": [
+        {"title": "Service", "url": "https://kubernetes.io/docs/concepts/services-networking/service/"}
+      ],
+      "steps": [
+        {
+          "cmd": "kubectl expose deployment web --port=80",
+          "why": "Creates a Service whose selector (app=web) matches the pods. The diagram draws the link."
+        },
+        {
+          "cmd": "kubectl get service web",
+          "why": "Shows the stable ClusterIP."
+        },
+        {
+          "cmd": "kubectl get endpoints web",
+          "why": "Endpoints are the real pod IPs currently behind the Service."
+        },
+        {
+          "cmd": "kubectl run curl --image=curlimages/curl --restart=Never -- curl -s web",
+          "why": "A throwaway pod calls the Service by DNS name 'web'."
+        },
+        {
+          "cmd": "kubectl logs curl",
+          "why": "Prints nginx's welcome page (wait a few seconds if empty)."
+        },
+        {
+          "cmd": "kubectl delete pod curl",
+          "why": "Clean up the helper pod."
+        }
+      ]
+    },
+    {
+      "title": "5. Scaling",
+      "intro": "Change the desired replica count; Kubernetes converges to it.",
+      "docs": [
+        {"title": "Tutorial: scaling your app", "url": "https://kubernetes.io/docs/tutorials/kubernetes-basics/scale/scale-intro/"}
+      ],
+      "steps": [
+        {
+          "cmd": "kubectl scale deployment web --replicas=5",
+          "why": "Only the desired number changes; the ReplicaSet creates 3 more pods and the scheduler spreads them across nodes."
+        },
+        {
+          "cmd": "kubectl get pods -o wide",
+          "why": "See pods distributed over nodes."
+        },
+        {
+          "cmd": "kubectl scale deployment web --replicas=2",
+          "why": "Extra pods are terminated."
+        }
+      ]
+    },
+    {
+      "title": "6. Rolling Updates",
+      "intro": "Update the image with zero downtime: a new ReplicaSet scales up while the old one scales down.",
+      "docs": [
+        {"title": "Tutorial: performing a rolling update", "url": "https://kubernetes.io/docs/tutorials/kubernetes-basics/update/update-intro/"},
+        {"title": "Deployments: updating & rollback", "url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"}
+      ],
+      "steps": [
+        {
+          "cmd": "kubectl set image deployment/web nginx=nginx:1.31",
+          "why": "Creates a second ReplicaSet and shifts pods over gradually. Watch two ReplicaSets in the diagram."
+        },
+        {
+          "cmd": "kubectl rollout status deployment/web",
+          "why": "Waits until the rollout completes."
+        },
+        {
+          "cmd": "kubectl rollout history deployment/web",
+          "why": "Each revision is kept so you can go back."
+        },
+        {
+          "cmd": "kubectl rollout undo deployment/web",
+          "why": "Rolls back: the old ReplicaSet scales up again."
+        }
+      ]
+    },
+    {
+      "title": "7. Labels & Selectors",
+      "intro": "Labels are key/value tags. Deployments and Services find their pods by label, not by name. Change a label and ownership changes. This lesson creates its own 'shop' app.",
+      "docs": [
+        {"title": "Labels and selectors", "url": "https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl create deployment shop --image=nginx:1.30 --replicas=3", "why": "Three pods, each labelled app=shop automatically."},
+        {"cmd": "kubectl expose deployment shop --port=80", "why": "The Service will send traffic to any pod labelled app=shop."},
+        {"cmd": "kubectl get pods --show-labels", "why": "Labels are shown in the last column."},
+        {"cmd": "kubectl label pods -l app=shop tier=frontend", "why": "Adds a label to every pod matching the selector -l app=shop. Extra labels are harmless."},
+        {"cmd": "kubectl get pods -l tier=frontend", "why": "Selectors filter any command by label."},
+        {"cmd": "kubectl label pods -l app=shop app=other --overwrite", "why": "The pods no longer match the ReplicaSet's selector, so they are orphaned and the ReplicaSet creates 3 fresh pods. The Service switches to the new ones. Different colours in the diagram show the two groups."},
+        {"cmd": "kubectl get endpoints shop", "why": "Endpoints list only pods with app=shop: the orphans are gone from the Service."},
+        {"cmd": "kubectl delete deployment,service shop", "why": "Removes the Deployment, its ReplicaSet and the Service."},
+        {"cmd": "kubectl delete pods -l app=other", "why": "The orphaned pods are not owned by anything any more, so you must delete them yourself."}
+      ]
+    },
+    {
+      "title": "8. Namespaces",
+      "intro": "Namespaces split one cluster into separate spaces. The diagram only shows the default namespace, so use the terminal to look inside others.",
+      "docs": [
+        {"title": "Namespaces", "url": "https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl get namespaces", "why": "Kubernetes ships with default, kube-system and others."},
+        {"cmd": "kubectl create namespace dev", "why": "A new, empty space."},
+        {"cmd": "kubectl create deployment api --image=nginx:1.30 -n dev", "why": "-n picks the namespace. The pod runs in dev, so it does not appear in the diagram."},
+        {"cmd": "kubectl get pods -n dev", "why": "Lists pods in dev only."},
+        {"cmd": "kubectl get pods --all-namespaces", "why": "Lists pods everywhere, including the system pods in kube-system."},
+        {"cmd": "kubectl delete namespace dev", "why": "Deleting a namespace deletes everything inside it."}
+      ]
+    },
+    {
+      "title": "9. ConfigMaps & Secrets",
+      "intro": "Keep configuration out of images. ConfigMaps hold plain settings; Secrets hold sensitive values (base64-encoded, not encrypted!).",
+      "docs": [
+        {"title": "ConfigMaps", "url": "https://kubernetes.io/docs/concepts/configuration/configmap/"},
+        {"title": "Secrets", "url": "https://kubernetes.io/docs/concepts/configuration/secret/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl create configmap app-config --from-literal=GREETING=hello --from-literal=COLOR=blue", "why": "Stores two settings in etcd."},
+        {"cmd": "kubectl get configmap app-config -o yaml", "why": "The data is plain text."},
+        {"cmd": "kubectl create secret generic app-secret --from-literal=password=s3cr3t", "why": "Same idea, for sensitive values."},
+        {"cmd": "kubectl get secret app-secret -o yaml", "why": "The value is only base64-encoded (czNjcjN0), not encrypted. Anyone who can read the Secret can decode it, so restrict access with RBAC."},
+        {"cmd": "kubectl create deployment cfg --image=busybox:1.38 -- sh -c \"echo greeting is $GREETING; sleep 3600\"", "why": "A pod that prints $GREETING. It is not set yet."},
+        {"cmd": "kubectl set env deployment/cfg --from=configmap/app-config", "why": "Injects every key as an environment variable. The pod template changed, so a rolling update replaces the pod."},
+        {"cmd": "kubectl rollout status deployment/cfg", "why": "Wait for the new pod before reading its logs."},
+        {"cmd": "kubectl logs deployment/cfg", "why": "Now prints 'greeting is hello': the setting came from the ConfigMap, not the image."},
+        {"cmd": "kubectl delete deployment/cfg configmap/app-config secret/app-secret", "why": "Clean up everything from this lesson in one command."}
+      ]
+    },
+    {
+      "title": "10. Resources & Scheduling",
+      "intro": "Pods can request CPU and memory. The scheduler only places a pod on a node with enough room. Ask for too much and it stays Pending.",
+      "docs": [
+        {"title": "Resource management for containers", "url": "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/"},
+        {"title": "kube-scheduler", "url": "https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl create deployment big --image=nginx:1.30", "why": "A normal pod with no resource requests."},
+        {"cmd": "kubectl set resources deployment/big --requests=cpu=100m,memory=64Mi --limits=memory=128Mi", "why": "Requests are what the scheduler reserves (100 millicores, 64 MiB). The memory limit kills the container if it exceeds 128 MiB."},
+        {"cmd": "kubectl set resources deployment/big --requests=cpu=1000", "why": "Requests 1000 CPUs. No node can fit that, so the new pod is stuck Pending in the 'Waiting to be scheduled' box. The rolling update keeps the old pod running."},
+        {"cmd": "kubectl get events --field-selector reason=FailedScheduling", "why": "The scheduler explains why: 'Insufficient cpu' on all 3 nodes."},
+        {"cmd": "kubectl set resources deployment/big --requests=cpu=100m", "why": "A sensible request again. The pending pod is replaced and gets scheduled."},
+        {"cmd": "kubectl delete deployment big", "why": "Clean up."}
+      ]
+    },
+    {
+      "title": "11. Troubleshooting",
+      "intro": "Real clusters break. Learn to read the symptoms: ImagePullBackOff (bad image) and CrashLoopBackOff (app keeps exiting).",
+      "docs": [
+        {"title": "Debug Pods", "url": "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl create deployment broken --image=nginx:does-not-exist", "why": "This image tag does not exist."},
+        {"cmd": "kubectl get pods", "why": "After a few seconds the status becomes ErrImagePull, then ImagePullBackOff (red in the diagram)."},
+        {"cmd": "kubectl describe pod -l app=broken", "why": "Read the Events at the bottom: 'Failed to pull image ... not found'. Describe is your first debugging tool."},
+        {"cmd": "kubectl set image deployment/broken nginx=nginx:1.30", "why": "Fix the image. The Deployment replaces the broken pod with a healthy one."},
+        {"cmd": "kubectl create deployment crashy --image=busybox:1.38 -- sh -c \"echo boom; exit 1\"", "why": "A container that exits immediately with an error."},
+        {"cmd": "kubectl get pods", "why": "The kubelet keeps restarting it with growing delays: Error, then CrashLoopBackOff. Watch the RESTARTS column."},
+        {"cmd": "kubectl logs deployment/crashy", "why": "Logs show why it exits: 'boom'. Logs are your second debugging tool."},
+        {"cmd": "kubectl delete deployment broken crashy", "why": "Clean up."}
+      ]
+    },
+    {
+      "title": "12. Declarative YAML",
+      "intro": "So far you typed imperative commands. Real teams describe the desired state in YAML files and run kubectl apply. The same file can be re-applied: Kubernetes works out the difference. Edit a file below, click Save, then apply it (running a command that names the file saves it automatically).",
+      "docs": [
+        {"title": "Declarative object management", "url": "https://kubernetes.io/docs/tasks/manage-kubernetes-objects/declarative-config/"},
+        {"title": "Kubernetes objects", "url": "https://kubernetes.io/docs/concepts/overview/working-with-objects/"}
+      ],
+      "steps": [
+        {"file": "/work/site.yaml", "why": "A Deployment (2 replicas) and a Service in one file, separated by ---. This is what 'kubectl create deployment' builds for you behind the scenes.",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: site", "spec:", "  replicas: 2", "  selector:", "    matchLabels:", "      app: site", "  template:", "    metadata:", "      labels:", "        app: site", "    spec:", "      containers:", "      - name: nginx", "        image: nginx:1.30", "---", "apiVersion: v1", "kind: Service", "metadata:", "  name: site", "spec:", "  selector:", "    app: site", "  ports:", "  - port: 80"]},
+        {"cmd": "kubectl apply -f /work/site.yaml", "why": "Sends both objects to the API server. They did not exist, so both are created. Watch the Deployment and Service cards appear."},
+        {"file": "/work/site.yaml", "why": "The same file, edited: 4 replicas and a newer image. Change it yourself if you like, then click Save.",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: site", "spec:", "  replicas: 4", "  selector:", "    matchLabels:", "      app: site", "  template:", "    metadata:", "      labels:", "        app: site", "    spec:", "      containers:", "      - name: nginx", "        image: nginx:1.31", "---", "apiVersion: v1", "kind: Service", "metadata:", "  name: site", "spec:", "  selector:", "    app: site", "  ports:", "  - port: 80"]},
+        {"cmd": "kubectl apply -f /work/site.yaml --dry-run=server", "why": "A preview: the API server validates the change and reports 'configured (server dry run)' without storing anything. The diagram does not change."},
+        {"cmd": "kubectl apply -f /work/site.yaml -o name", "why": "The real thing. Only the differences are applied (replicas and image), so a rolling update runs and the Service is left 'unchanged'. -o name just prints the object names."},
+        {"cmd": "kubectl explain deployment.spec.strategy", "why": "Not sure what a YAML field means? kubectl explain reads the API schema straight from the cluster, so it is always correct for your version."},
+        {"cmd": "kubectl delete -f /work/site.yaml", "why": "Deletes exactly the objects described in the file."}
+      ]
+    },
+    {
+      "title": "13. Health Probes",
+      "intro": "Kubernetes only sends traffic to pods that are Ready, and restarts containers that are stuck. It learns this from probes. A readiness probe controls traffic; a liveness probe controls restarts.",
+      "docs": [
+        {"title": "Liveness, readiness and startup probes", "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/"},
+        {"title": "Pod lifecycle", "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/"}
+      ],
+      "steps": [
+        {"file": "/work/probe.yaml", "why": "nginx with a readiness probe on /ready, a page that does not exist. The container runs fine but the probe will fail.",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: probe-demo", "spec:", "  replicas: 2", "  selector:", "    matchLabels:", "      app: probe-demo", "  template:", "    metadata:", "      labels:", "        app: probe-demo", "    spec:", "      containers:", "      - name: nginx", "        image: nginx:1.30", "        readinessProbe:", "          httpGet:", "            path: /ready", "            port: 80", "          periodSeconds: 3", "---", "apiVersion: v1", "kind: Service", "metadata:", "  name: probe-demo", "spec:", "  selector:", "    app: probe-demo", "  ports:", "  - port: 80"]},
+        {"cmd": "kubectl apply -f /work/probe.yaml", "why": "Creates the Deployment and Service."},
+        {"cmd": "kubectl get pods -l app=probe-demo", "why": "STATUS is Running but READY is 0/1. In the diagram the pods have a dashed amber outline: running, but not ready."},
+        {"cmd": "kubectl get endpoints probe-demo", "why": "ENDPOINTS shows <none>: the Service sends traffic only to Ready pods, so users are protected from half-started apps. (The deprecation warning is expected: EndpointSlices are the newer form of the same idea.)"},
+        {"cmd": "kubectl describe pod -l app=probe-demo", "why": "Events at the bottom say 'Readiness probe failed: HTTP probe failed with statuscode: 404'."},
+        {"file": "/work/probe-fixed.yaml", "why": "The same Deployment with the probe pointing at / (which nginx serves).",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: probe-demo", "spec:", "  replicas: 2", "  selector:", "    matchLabels:", "      app: probe-demo", "  template:", "    metadata:", "      labels:", "        app: probe-demo", "    spec:", "      containers:", "      - name: nginx", "        image: nginx:1.30", "        readinessProbe:", "          httpGet:", "            path: /", "            port: 80", "          periodSeconds: 3"]},
+        {"cmd": "kubectl apply -f /work/probe-fixed.yaml", "why": "Updates the probe, so a rolling update starts. The new pods turn ready and the old ones go away."},
+        {"cmd": "kubectl rollout status deployment/probe-demo", "why": "Waits until the new pods are Ready."},
+        {"cmd": "kubectl get endpoints probe-demo -o wide", "why": "Now the Service lists the pod IPs: ready pods receive traffic."},
+        {"file": "/work/liveness.yaml", "why": "A liveness probe. This container creates /tmp/healthy, deletes it after 20 seconds, and the probe (cat /tmp/healthy) then fails.",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: liveness-demo", "spec:", "  replicas: 1", "  selector:", "    matchLabels:", "      app: liveness-demo", "  template:", "    metadata:", "      labels:", "        app: liveness-demo", "    spec:", "      terminationGracePeriodSeconds: 1", "      containers:", "      - name: app", "        image: busybox:1.38", "        args: [\"sh\", \"-c\", \"touch /tmp/healthy; sleep 20; rm -f /tmp/healthy; sleep 600\"]", "        livenessProbe:", "          exec:", "            command: [\"cat\", \"/tmp/healthy\"]", "          initialDelaySeconds: 5", "          periodSeconds: 5", "          failureThreshold: 1"]},
+        {"cmd": "kubectl apply -f /work/liveness.yaml", "why": "Starts the pod. For about 25 seconds it is healthy."},
+        {"cmd": "kubectl get pods -l app=liveness-demo", "why": "Run this again after about 40 seconds: the kubelet killed the container when the probe failed and started a new one. Watch the ↻ restart counter on the pod in the diagram."},
+        {"cmd": "kubectl delete -f /work/probe-fixed.yaml -f /work/liveness.yaml", "why": "Cleans up both Deployments."},
+        {"cmd": "kubectl delete service probe-demo", "why": "The Service came from the first file, so remove it separately."}
+      ]
+    },
+    {
+      "title": "14. Exec into Pods",
+      "intro": "kubectl exec runs a command inside a running container, like SSH for pods. It is great for debugging, but anything you change that way is lost when the pod is replaced.",
+      "docs": [
+        {"title": "Get a shell to a running container", "url": "https://kubernetes.io/docs/tasks/debug/debug-application/get-shell-running-container/"},
+        {"title": "kubectl exec", "url": "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_exec/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl create deployment page --image=nginx:1.30", "why": "A web server we can poke at."},
+        {"cmd": "kubectl wait --for=condition=Available deployment/page --timeout=50s", "why": "kubectl wait polls until a condition is true: handy in scripts."},
+        {"cmd": "kubectl exec deploy/page -- cat /etc/os-release", "why": "Runs cat inside the container. Everything after -- is the command. (This terminal can't be interactive, so no -it shell, but the idea is the same.)"},
+        {"cmd": "kubectl exec deploy/page -- sh -c \"echo hacked > /usr/share/nginx/html/index.html\"", "why": "Edits the web page inside this one container's filesystem."},
+        {"cmd": "kubectl exec deploy/page -- cat /usr/share/nginx/html/index.html", "why": "Our change is there... in this pod only."},
+        {"cmd": "kubectl rollout restart deployment/page", "why": "Replaces the pod with a brand-new one from the original image."},
+        {"cmd": "kubectl rollout status deployment/page", "why": "Wait for the replacement."},
+        {"cmd": "kubectl exec deploy/page -- head -c 60 /usr/share/nginx/html/index.html", "why": "The original nginx page is back: containers are disposable, so never fix things by hand. Change the image or config instead."},
+        {"cmd": "kubectl delete deployment page", "why": "Clean up."}
+      ]
+    },
+    {
+      "title": "15. Jobs & CronJobs",
+      "intro": "Deployments keep things running forever. A Job runs a pod until it finishes successfully. A CronJob creates Jobs on a schedule. Finished pods show as Completed (blue) in the diagram.",
+      "docs": [
+        {"title": "Jobs", "url": "https://kubernetes.io/docs/concepts/workloads/controllers/job/"},
+        {"title": "CronJob", "url": "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl create job hello-job --image=busybox:1.38 -- echo \"Hello from a Job\"", "why": "Creates a Job. Its pod runs the command once and exits."},
+        {"cmd": "kubectl wait --for=condition=complete job/hello-job --timeout=50s", "why": "Waits until the Job succeeded."},
+        {"cmd": "kubectl logs job/hello-job", "why": "The pod is Completed but its logs are kept, so you can read them."},
+        {"file": "/work/parallel-job.yaml", "why": "A Job that needs 6 completions, running at most 2 pods at a time.",
+         "content": ["apiVersion: batch/v1", "kind: Job", "metadata:", "  name: parallel", "spec:", "  completions: 6", "  parallelism: 2", "  template:", "    spec:", "      restartPolicy: Never", "      containers:", "      - name: worker", "        image: busybox:1.38", "        args: [\"sh\", \"-c\", \"echo working; sleep 5\"]"]},
+        {"cmd": "kubectl apply -f /work/parallel-job.yaml", "why": "Watch the Job card: two pods run, finish, then the next two start, until 6 have completed."},
+        {"cmd": "kubectl get pods -l job-name=parallel", "why": "Run it a few times to see Running turn into Completed."},
+        {"cmd": "kubectl create cronjob tick --image=busybox:1.38 --schedule=\"* * * * *\" -- date", "why": "A CronJob using normal cron syntax: this one fires every minute."},
+        {"cmd": "kubectl create job manual-run --from=cronjob/tick", "why": "Don't want to wait a minute? Trigger the CronJob's template right now."},
+        {"cmd": "kubectl patch cronjob tick -p '{\"spec\":{\"suspend\":true}}'", "why": "Pauses the schedule without deleting it. The card shows 'suspended'. patch changes one field of an existing object."},
+        {"cmd": "kubectl delete cronjob tick", "why": "Removes the schedule."},
+        {"cmd": "kubectl delete jobs --all", "why": "Deleting a Job deletes its pods and logs too."}
+      ]
+    },
+    {
+      "title": "16. Storage",
+      "intro": "A container's filesystem disappears with it. A PersistentVolumeClaim (PVC) asks the cluster for storage that outlives pods. This pod writes to a PVC and to an emptyDir (scratch space) so you can compare.",
+      "docs": [
+        {"title": "Persistent volumes", "url": "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"},
+        {"title": "Volumes (emptyDir)", "url": "https://kubernetes.io/docs/concepts/storage/volumes/#emptydir"},
+        {"title": "Storage classes", "url": "https://kubernetes.io/docs/concepts/storage/storage-classes/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl get storageclass", "why": "k3s ships a default StorageClass (local-path) that creates volumes on demand, using disk on the node."},
+        {"file": "/work/storage.yaml", "why": "A 100Mi PVC, plus a pod that appends the date to a file on the PVC (/data) and to an emptyDir (/scratch) each time it starts.",
+         "content": ["apiVersion: v1", "kind: PersistentVolumeClaim", "metadata:", "  name: data", "spec:", "  accessModes: [\"ReadWriteOnce\"]", "  resources:", "    requests:", "      storage: 100Mi", "---", "apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: keeper", "spec:", "  replicas: 1", "  selector:", "    matchLabels:", "      app: keeper", "  template:", "    metadata:", "      labels:", "        app: keeper", "    spec:", "      containers:", "      - name: keeper", "        image: busybox:1.38", "        args: [\"sh\", \"-c\", \"date >> /data/log.txt; date >> /scratch/log.txt; sleep 3600\"]", "        volumeMounts:", "        - {name: data, mountPath: /data}", "        - {name: scratch, mountPath: /scratch}", "      volumes:", "      - name: data", "        persistentVolumeClaim:", "          claimName: data", "      - name: scratch", "        emptyDir: {}"]},
+        {"cmd": "kubectl apply -f /work/storage.yaml", "why": "The PVC waits (Pending) until a pod needs it, then a volume is created and bound. Watch the PVC card turn Bound."},
+        {"cmd": "kubectl rollout status deployment/keeper", "why": "Wait for the pod."},
+        {"cmd": "kubectl get pvc,pv", "why": "The claim is Bound to an automatically created PersistentVolume."},
+        {"cmd": "kubectl exec deploy/keeper -- cat /data/log.txt /scratch/log.txt", "why": "One timestamp in each file."},
+        {"cmd": "kubectl rollout restart deployment/keeper", "why": "Replaces the pod. The new pod starts, mounts the same PVC and appends another line."},
+        {"cmd": "kubectl rollout status deployment/keeper", "why": "Wait for the new pod to run (this takes a few seconds)."},
+        {"cmd": "kubectl exec deploy/keeper -- sh -c \"wc -l /data/log.txt /scratch/log.txt\"", "why": "/data/log.txt has 2 lines: the PVC survived the new pod. /scratch/log.txt has 1: emptyDir is deleted with its pod."},
+        {"cmd": "kubectl delete -f /work/storage.yaml", "why": "Deleting the PVC also deletes the volume and its data (the default reclaim policy)."}
+      ]
+    },
+    {
+      "title": "17. Node Drain & Maintenance",
+      "intro": "Need to patch or reboot a node? cordon stops new pods landing there, drain also evicts the existing ones so controllers recreate them elsewhere, and uncordon brings the node back. We only touch agent-0; the control-plane node and the lab itself are untouched.",
+      "docs": [
+        {"title": "Safely drain a node", "url": "https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/"},
+        {"title": "Nodes: manual administration", "url": "https://kubernetes.io/docs/concepts/architecture/nodes/#manual-node-administration"}
+      ],
+      "steps": [
+        {"cmd": "kubectl create deployment spread --image=nginx:1.30 --replicas=6", "why": "Six pods that the scheduler spreads over the nodes."},
+        {"cmd": "kubectl rollout status deployment/spread", "why": "Wait until all six run."},
+        {"cmd": "kubectl get pods -l app=spread -o wide", "why": "The NODE column shows where each pod runs. The diagram groups them by node too."},
+        {"cmd": "kubectl cordon k3d-k8s-lab-agent-0", "why": "Marks agent-0 unschedulable. Its pods keep running, but no new pods will be placed there (a 🚧 badge appears on the node)."},
+        {"cmd": "kubectl scale deployment spread --replicas=9", "why": "Three new pods are scheduled, and none lands on the cordoned node."},
+        {"cmd": "kubectl drain k3d-k8s-lab-agent-0 --ignore-daemonsets --delete-emptydir-data", "why": "Evicts every pod from agent-0 (DaemonSet pods are skipped because they belong to the node). Watch pods terminate there and reappear on the other nodes."},
+        {"cmd": "kubectl get nodes", "why": "agent-0 shows Ready,SchedulingDisabled."},
+        {"cmd": "kubectl uncordon k3d-k8s-lab-agent-0", "why": "agent-0 accepts pods again. Nothing moves back by itself."},
+        {"cmd": "kubectl scale deployment spread --replicas=12", "why": "New pods are placed on the least busy node: the freshly empty agent-0 gets most of them."},
+        {"cmd": "kubectl delete deployment spread", "why": "Clean up."}
+      ]
+    },
+    {
+      "title": "18. Taints, Tolerations & nodeSelector",
+      "intro": "Control where pods land. nodeSelector attracts a pod to nodes with a label. A taint repels every pod from a node unless the pod has a matching toleration.",
+      "docs": [
+        {"title": "Assigning pods to nodes", "url": "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/"},
+        {"title": "Taints and tolerations", "url": "https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/"}
+      ],
+      "steps": [
+        {"file": "/work/nvme-app.yaml", "why": "A Deployment that insists on a node labelled disk=nvme. No node has that label yet.",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: nvme-app", "spec:", "  replicas: 2", "  selector:", "    matchLabels:", "      app: nvme-app", "  template:", "    metadata:", "      labels:", "        app: nvme-app", "    spec:", "      nodeSelector:", "        disk: nvme", "      containers:", "      - name: nginx", "        image: nginx:1.30"]},
+        {"cmd": "kubectl apply -f /work/nvme-app.yaml", "why": "The pods are created but no node qualifies, so they sit in 'Waiting to be scheduled'."},
+        {"cmd": "kubectl describe pod -l app=nvme-app", "why": "Events say '0/3 nodes are available: ... didn't match Pod's node affinity/selector'. The scheduler tells you exactly why."},
+        {"cmd": "kubectl label node k3d-k8s-lab-agent-1 disk=nvme", "why": "Labels agent-1 (see the 🏷 badge). The scheduler re-checks pending pods and places them there."},
+        {"cmd": "kubectl get pods -l app=nvme-app -o wide", "why": "Both pods run on agent-1, the only node with the label."},
+        {"cmd": "kubectl taint nodes k3d-k8s-lab-agent-0 dedicated=gpu:NoSchedule", "why": "Taints agent-0 (☣ badge). New pods without a matching toleration are refused. Pods already there keep running."},
+        {"cmd": "kubectl create deployment plain --image=nginx:1.30 --replicas=6", "why": "An ordinary deployment with no toleration."},
+        {"cmd": "kubectl get pods -l app=plain -o wide", "why": "No plain pod landed on agent-0: it is reserved."},
+        {"file": "/work/gpu-app.yaml", "why": "This pod tolerates the taint and selects the node by its hostname label, so it is allowed (and forced) onto agent-0.",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: gpu-app", "spec:", "  replicas: 2", "  selector:", "    matchLabels:", "      app: gpu-app", "  template:", "    metadata:", "      labels:", "        app: gpu-app", "    spec:", "      nodeSelector:", "        kubernetes.io/hostname: k3d-k8s-lab-agent-0", "      tolerations:", "      - key: dedicated", "        operator: Equal", "        value: gpu", "        effect: NoSchedule", "      containers:", "      - name: nginx", "        image: nginx:1.30"]},
+        {"cmd": "kubectl apply -f /work/gpu-app.yaml", "why": "Both pods land on the tainted node: a toleration permits it, the nodeSelector chooses it."},
+        {"cmd": "kubectl delete deployment nvme-app plain gpu-app", "why": "Remove the workloads."},
+        {"cmd": "kubectl taint nodes k3d-k8s-lab-agent-0 dedicated=gpu:NoSchedule-", "why": "A trailing - removes the taint."},
+        {"cmd": "kubectl label node k3d-k8s-lab-agent-1 disk-", "why": "A trailing - removes the label."}
+      ]
+    },
+    {
+      "title": "19. Autoscaling (HPA)",
+      "intro": "The HorizontalPodAutoscaler watches CPU use (from metrics-server) and changes the replica count to keep the average near your target. Here a busy-loop pod burns CPU, so the HPA scales it out. Give it about a minute.",
+      "docs": [
+        {"title": "Horizontal Pod Autoscaling", "url": "https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/"},
+        {"title": "HPA walkthrough", "url": "https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl top nodes", "why": "metrics-server (bundled with k3s) collects CPU and memory from every kubelet. The HPA reads the same data."},
+        {"file": "/work/burn.yaml", "why": "A pod that spins the CPU. It requests 100m (0.1 CPU) but is allowed up to 200m, so it will use 200% of its request.",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: burn", "spec:", "  replicas: 1", "  selector:", "    matchLabels:", "      app: burn", "  template:", "    metadata:", "      labels:", "        app: burn", "    spec:", "      containers:", "      - name: burn", "        image: busybox:1.38", "        args: [\"sh\", \"-c\", \"while true; do :; done\"]", "        resources:", "          requests: {cpu: 100m}", "          limits: {cpu: 200m}"]},
+        {"cmd": "kubectl apply -f /work/burn.yaml", "why": "Starts one CPU-hungry pod."},
+        {"cmd": "kubectl rollout status deployment/burn", "why": "Wait for it to run."},
+        {"cmd": "kubectl autoscale deployment burn --cpu=50% --min=1 --max=5", "why": "Creates an HPA: keep average CPU near 50% of the request, with between 1 and 5 replicas.", "flow": "hpa"},
+        {"cmd": "kubectl get hpa", "why": "TARGETS shows current/target CPU, first <unknown> then something like 200%/50%. Re-run it every few seconds; the HPA card in the diagram updates too."},
+        {"cmd": "kubectl get pods -l app=burn", "why": "The HPA adds pods step by step until it reaches the maximum of 5 (200% of the request is 4x the target)."},
+        {"cmd": "kubectl describe hpa burn", "why": "The Events explain each scaling decision, for example 'New size: 4; reason: cpu resource utilization above target'."},
+        {"cmd": "kubectl delete hpa,deployment burn", "why": "Clean up. Without the HPA, nothing would scale the Deployment any more."}
+      ]
+    },
+    {
+      "title": "20. RBAC: Who Can Do What",
+      "intro": "Every API request is authenticated, then authorized. RBAC grants permissions through Roles (what is allowed) and RoleBindings (who gets them). You will create a service account that starts with no rights and give it read-only access to pods. The terminal here acts as that account using --as.",
+      "docs": [
+        {"title": "Using RBAC authorization", "url": "https://kubernetes.io/docs/reference/access-authn-authz/rbac/"},
+        {"title": "Service accounts", "url": "https://kubernetes.io/docs/concepts/security/service-accounts/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl create serviceaccount reader", "why": "A service account is an identity for programs. A new one has no permissions."},
+        {"cmd": "kubectl auth can-i list pods --as=system:serviceaccount:default:reader", "why": "Asks the authorizer. The answer is 'no': nothing has been granted yet.", "flow": "rbac"},
+        {"cmd": "kubectl create role pod-reader --verb=get,list --resource=pods", "why": "A Role is just a list of allowed verbs on resources, within one namespace."},
+        {"cmd": "kubectl create rolebinding reader-binding --role=pod-reader --serviceaccount=default:reader", "why": "A RoleBinding attaches the Role to the identity."},
+        {"cmd": "kubectl auth can-i --list --as=system:serviceaccount:default:reader", "why": "Everything the account may do now: get and list pods.", "flow": "rbac"},
+        {"cmd": "kubectl get pods --as=system:serviceaccount:default:reader", "why": "Allowed: the request passes authentication and authorization.", "flow": "rbac"},
+        {"cmd": "kubectl create deployment nope --image=nginx:1.30 --as=system:serviceaccount:default:reader", "why": "Denied! The red error is the point of this step: the request stops at Authorization (RBAC) and never reaches etcd. Reading was granted, creating was not.", "flow": "rbac", "failAt": 3, "expectError": true},
+        {"cmd": "kubectl delete serviceaccount/reader role/pod-reader rolebinding/reader-binding", "why": "Clean up."}
+      ]
+    },
+    {
+      "title": "21. Gateway API & HTTPRoute",
+      "intro": "How does traffic from outside reach your pods? Gateway API is the modern, role-based successor to Ingress. A GatewayClass says which controller does the work (here Traefik), a Gateway opens a listener, and an HTTPRoute maps hostnames and paths to Services. make up installed the Gateway API v1.7.0 CRDs and Traefik for you. From your browser, http://web.localhost:8081 reaches this cluster.",
+      "docs": [
+        {"title": "Gateway API introduction", "url": "https://gateway-api.sigs.k8s.io/"},
+        {"title": "HTTPRoute", "url": "https://gateway-api.sigs.k8s.io/reference/api-types/httproute/"},
+        {"title": "Traffic splitting", "url": "https://gateway-api.sigs.k8s.io/guides/traffic-splitting/"},
+        {"title": "Traefik and Gateway API", "url": "https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/gateway-api/"}
+      ],
+      "steps": [
+        {"cmd": "kubectl get gatewayclass", "why": "The GatewayClass 'traefik' is the installed controller. ACCEPTED=True means Traefik is running and ready to serve Gateways."},
+        {"cmd": "kubectl api-resources --api-group=gateway.networking.k8s.io", "why": "Gateway API adds new kinds to the Kubernetes API through CRDs: GatewayClass, Gateway, HTTPRoute and more."},
+        {"cmd": "kubectl create deployment blue --image=hashicorp/http-echo:1.0 -- /http-echo -text=blue", "why": "A tiny web server that answers 'blue'."},
+        {"cmd": "kubectl create deployment green --image=hashicorp/http-echo:1.0 -- /http-echo -text=green", "why": "The same server answering 'green'."},
+        {"cmd": "kubectl expose deployment blue --port=80 --target-port=5678", "why": "A Service for blue. The route will point at it."},
+        {"cmd": "kubectl expose deployment green --port=80 --target-port=5678", "why": "A Service for green."},
+        {"file": "/work/gateway.yaml", "why": "A Gateway with one HTTP listener. Port 8000 is the port Traefik listens on inside its pod (its Service maps port 80 to it).",
+         "content": ["apiVersion: gateway.networking.k8s.io/v1", "kind: Gateway", "metadata:", "  name: web", "spec:", "  gatewayClassName: traefik", "  listeners:", "  - name: http", "    port: 8000", "    protocol: HTTP", "    allowedRoutes:", "      namespaces:", "        from: Same"]},
+        {"cmd": "kubectl apply -f /work/gateway.yaml", "why": "You declare a Gateway; Traefik notices it, opens the listener and reports back in the status.", "flow": "gateway"},
+        {"cmd": "kubectl get gateway web", "why": "PROGRAMMED=True means Traefik has configured the listener. The Gateway card in the diagram turns green."},
+        {"file": "/work/route.yaml", "why": "An HTTPRoute: requests for host web.localhost go to the blue Service. Routes attach to a Gateway with parentRefs.",
+         "content": ["apiVersion: gateway.networking.k8s.io/v1", "kind: HTTPRoute", "metadata:", "  name: web", "spec:", "  parentRefs:", "  - name: web", "  hostnames: [\"web.localhost\"]", "  rules:", "  - backendRefs:", "    - name: blue", "      port: 80"]},
+        {"cmd": "kubectl apply -f /work/route.yaml", "why": "Traefik adds the routing rule. The HTTPRoute card shows the backend and 100% of the traffic.", "flow": "gateway"},
+        {"cmd": "kubectl describe httproute web", "why": "The Status says Accepted (the Gateway took the route) and ResolvedRefs (the backend Service exists)."},
+        {"cmd": "kubectl run curl --rm -i --restart=Never --image=curlimages/curl:8.24.0 -- curl -s -H \"Host: web.localhost\" http://traefik.traefik.svc.cluster.local", "why": "A throwaway pod sends a request to Traefik inside the cluster. Traefik matches the Host header and forwards to the blue Service. The answer is 'blue'. (From your own browser use http://web.localhost:8081.)", "flow": "traffic"},
+        {"file": "/work/route-split.yaml", "why": "The same route, now splitting traffic 50/50 between blue and green by weight: the basis of canary and blue/green releases. Try 90 and 10.",
+         "content": ["apiVersion: gateway.networking.k8s.io/v1", "kind: HTTPRoute", "metadata:", "  name: web", "spec:", "  parentRefs:", "  - name: web", "  hostnames: [\"web.localhost\"]", "  rules:", "  - backendRefs:", "    - name: blue", "      port: 80", "      weight: 50", "    - name: green", "      port: 80", "      weight: 50"]},
+        {"cmd": "kubectl apply -f /work/route-split.yaml", "why": "Updates the route in place. The card now shows two backends with their share of traffic.", "flow": "gateway"},
+        {"cmd": "kubectl run curl-loop --rm -i --restart=Never --image=curlimages/curl:8.24.0 -- sh -c \"for i in 1 2 3 4 5 6 7 8; do curl -s -H 'Host: web.localhost' http://traefik.traefik.svc.cluster.local; done\"", "why": "Eight requests: roughly half answer 'blue' and half 'green'.", "flow": "traffic"},
+        {"cmd": "kubectl delete -f /work/route-split.yaml -f /work/gateway.yaml", "why": "Removes the route and the Gateway. Traefik closes the listener."},
+        {"cmd": "kubectl delete deployment,service blue green", "why": "Clean up."}
+      ]
+    },
+    {
+      "title": "22. Helm Basics",
+      "intro": "Helm packages Kubernetes YAML as a chart with configurable values. A release is an installed chart. A demo chart lives at /charts/demo.",
+      "docs": [
+        {"title": "Using Helm", "url": "https://helm.sh/docs/intro/using_helm/"},
+        {"title": "Charts", "url": "https://helm.sh/docs/topics/charts/"},
+        {"title": "Helm command reference", "url": "https://helm.sh/docs/helm/helm/"}
+      ],
+      "steps": [
+        {
+          "cmd": "kubectl delete deployment,service web --ignore-not-found",
+          "why": "Clear the previous lessons' objects."
+        },
+        {
+          "cmd": "helm show values /charts/demo",
+          "why": "The knobs a chart exposes."
+        },
+        {
+          "cmd": "helm template demo /charts/demo",
+          "why": "Renders the templates into plain YAML without installing anything."
+        },
+        {
+          "cmd": "helm install demo /charts/demo",
+          "why": "Renders and applies the YAML as release 'demo' (revision 1)."
+        },
+        {
+          "cmd": "helm list",
+          "why": "Lists releases."
+        },
+        {
+          "cmd": "helm upgrade demo /charts/demo --set replicaCount=3",
+          "why": "Revision 2: same chart, new value; the Deployment is patched to 3 replicas."
+        },
+        {
+          "cmd": "helm upgrade demo /charts/demo --set replicaCount=3 --set image.tag=1.31",
+          "why": "Revision 3: a rolling update driven by Helm."
+        },
+        {
+          "cmd": "helm history demo",
+          "why": "Every revision is recorded."
+        },
+        {
+          "cmd": "helm rollback demo 1",
+          "why": "Creates revision 4 with revision 1's config."
+        },
+        {
+          "cmd": "helm uninstall demo",
+          "why": "Removes everything the release created."
+        }
+      ]
+    },
+    {
+      "title": "23. Helm Advanced",
+      "intro": "Preview changes safely, inspect what a release really contains, and let Helm undo a bad upgrade automatically.",
+      "docs": [
+        {"title": "helm upgrade", "url": "https://helm.sh/docs/helm/helm_upgrade/"},
+        {"title": "helm get values", "url": "https://helm.sh/docs/helm/helm_get_values/"},
+        {"title": "helm lint", "url": "https://helm.sh/docs/helm/helm_lint/"},
+        {"title": "Chart template guide", "url": "https://helm.sh/docs/chart_template_guide/"}
+      ],
+      "steps": [
+        {"cmd": "helm lint /charts/demo", "why": "Checks the chart for errors and bad practice before you ship it."},
+        {"cmd": "helm install demo /charts/demo --dry-run=client", "why": "Renders everything Helm would install, without touching the cluster."},
+        {"cmd": "helm install demo /charts/demo --set replicaCount=2", "why": "A real install with a custom value."},
+        {"cmd": "helm status demo", "why": "Current state of the release."},
+        {"cmd": "helm get values demo", "why": "Only the values you overrode (replicaCount: 2)."},
+        {"cmd": "helm get values demo --all", "why": "Every value in effect: your overrides merged with the chart defaults."},
+        {"cmd": "helm get manifest demo", "why": "The exact YAML Helm applied for this release."},
+        {"cmd": "helm upgrade demo /charts/demo --set image.tag=does-not-exist --rollback-on-failure --timeout 30s", "why": "A bad upgrade. The new pod can't pull its image, so after 30 seconds Helm gives up and rolls back automatically. The command is expected to end with an error (red in the flow strip): that is Helm reporting the failed upgrade. Watch the pod fail in the diagram while the old ones keep serving.", "expectError": true},
+        {"cmd": "helm history demo", "why": "Shows the failed revision and the automatic rollback after it."},
+        {"cmd": "helm uninstall demo", "why": "Clean up."}
+      ]
+    },
+    {
+      "title": "24. Write Your Own Chart",
+      "intro": "A chart is just a folder: Chart.yaml (metadata), values.yaml (defaults) and templates/ (YAML with {{ }} placeholders). Create a small one in the editors below. The files are saved to /work/hello inside the lab. Templates can also include hooks: Jobs that run at a moment in the release lifecycle.",
+      "docs": [
+        {"title": "Getting started with templates", "url": "https://helm.sh/docs/chart_template_guide/getting_started/"},
+        {"title": "Chart hooks", "url": "https://helm.sh/docs/topics/charts_hooks/"},
+        {"title": "helm package", "url": "https://helm.sh/docs/helm/helm_package/"}
+      ],
+      "steps": [
+        {"file": "/work/hello/Chart.yaml", "why": "Chart metadata. version is the chart's version; appVersion is the version of the app inside it.",
+         "content": ["apiVersion: v2", "name: hello", "description: My first chart", "version: 0.1.0", "appVersion: \"1.0\""]},
+        {"file": "/work/hello/values.yaml", "why": "Default values. Users override these with --set or -f. Inside templates they are read as .Values.message, .Values.replicaCount and so on.",
+         "content": ["replicaCount: 2", "message: Hello from Helm", "image:", "  repository: hashicorp/http-echo", "  tag: \"1.0\""]},
+        {"file": "/work/hello/templates/app.yaml", "why": "A template. {{ .Release.Name }} is the name you give at install time, so the same chart can be installed many times without name clashes.",
+         "content": ["apiVersion: apps/v1", "kind: Deployment", "metadata:", "  name: {{ .Release.Name }}-hello", "  labels:", "    app: {{ .Release.Name }}-hello", "spec:", "  replicas: {{ .Values.replicaCount }}", "  selector:", "    matchLabels:", "      app: {{ .Release.Name }}-hello", "  template:", "    metadata:", "      labels:", "        app: {{ .Release.Name }}-hello", "    spec:", "      containers:", "      - name: web", "        image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"", "        args: [\"-text={{ .Values.message }}\"]", "---", "apiVersion: v1", "kind: Service", "metadata:", "  name: {{ .Release.Name }}-hello", "spec:", "  selector:", "    app: {{ .Release.Name }}-hello", "  ports:", "  - port: 80", "    targetPort: 5678"]},
+        {"file": "/work/hello/templates/hook.yaml", "why": "A hook: because of the helm.sh/hook annotation, this Job is not part of the normal release. Helm runs it before install and upgrade, and waits for it to finish.",
+         "content": ["apiVersion: batch/v1", "kind: Job", "metadata:", "  name: {{ .Release.Name }}-hook", "  annotations:", "    \"helm.sh/hook\": pre-install,pre-upgrade", "    \"helm.sh/hook-delete-policy\": before-hook-creation", "spec:", "  template:", "    spec:", "      restartPolicy: Never", "      containers:", "      - name: hook", "        image: busybox:1.38", "        args: [\"sh\", \"-c\", \"echo pre-install hook: checking things before the release\"]"]},
+        {"cmd": "helm lint /work/hello", "why": "Validates the chart locally. 0 charts failed means it is well formed. (Running it saves your editor files first.)"},
+        {"cmd": "helm template myhello /work/hello", "why": "Renders the templates to plain YAML locally. Check how {{ .Release.Name }}, replicas and the message were filled in. The hook Job is included, with its annotations."},
+        {"cmd": "helm install myhello /work/hello", "why": "Helm first runs the pre-install hook Job and waits for it (see the Completed pod), then creates the Deployment and Service."},
+        {"cmd": "kubectl logs job/myhello-hook", "why": "The hook's output: it really ran before the release."},
+        {"cmd": "helm upgrade myhello /work/hello --set message=\"Upgraded!\" --set replicaCount=3", "why": "Overrides two values. The pre-upgrade hook runs again, then the Deployment rolls out with the new message and 3 replicas."},
+        {"cmd": "helm package /work/hello --destination /work", "why": "Bundles the chart into hello-0.1.0.tgz: the file you would publish to a chart repository or share with the team."},
+        {"cmd": "helm uninstall myhello", "why": "Removes the Deployment and Service. Hook resources are not owned by the release, so the Job stays."},
+        {"cmd": "kubectl delete job myhello-hook", "why": "Clean up the leftover hook Job."}
+      ]
+    },
+    {
+      "title": "25. Subcharts & Dependencies",
+      "intro": "Charts can depend on other charts. An 'umbrella' chart lists subcharts in Chart.yaml; values for a subchart sit under its name in the parent's values.yaml. Here the umbrella depends on the demo chart at /charts/demo.",
+      "docs": [
+        {"title": "Chart dependencies", "url": "https://helm.sh/docs/helm/helm_dependency/"},
+        {"title": "Subcharts and global values", "url": "https://helm.sh/docs/chart_template_guide/subcharts_and_globals/"}
+      ],
+      "steps": [
+        {"file": "/work/umbrella/Chart.yaml", "why": "The dependencies list names the subchart, its version and where to fetch it. Real projects use https:// chart repositories or oci:// registries; here it is a local folder.",
+         "content": ["apiVersion: v2", "name: umbrella", "version: 0.1.0", "dependencies:", "- name: demo", "  version: 0.1.0", "  repository: file:///charts/demo"]},
+        {"file": "/work/umbrella/values.yaml", "why": "Values for the subchart go under its name: demo.replicaCount overrides replicaCount inside the demo chart.",
+         "content": ["demo:", "  replicaCount: 2"]},
+        {"cmd": "helm dependency update /work/umbrella", "why": "Fetches the subchart into umbrella/charts/ and writes Chart.lock to pin the exact version."},
+        {"cmd": "helm dependency list /work/umbrella", "why": "Shows each dependency and whether it is resolved (ok)."},
+        {"cmd": "helm install umbrella /work/umbrella", "why": "Installs the parent and its subchart as one release: the Deployment named 'umbrella' comes from the demo chart."},
+        {"cmd": "helm upgrade umbrella /work/umbrella --set demo.replicaCount=3", "why": "Overrides a subchart value from the parent with the demo. prefix."},
+        {"cmd": "helm get values umbrella --all", "why": "Shows how the parent's values and the subchart's defaults merged."},
+        {"cmd": "helm uninstall umbrella", "why": "Clean up."}
+      ]
+    }
+  ],
+  "playground": {
+    "title": "Playground",
+    "intro": "Free experimentation. You can use any command from the lessons above, with any names, images and flags you like. Try the challenges, or invent your own.",
+    "docs": [
+      {"title": "kubectl cheat sheet", "url": "https://kubernetes.io/docs/reference/kubectl/quick-reference/"},
+      {"title": "kubectl reference", "url": "https://kubernetes.io/docs/reference/kubectl/"},
+      {"title": "Helm command reference", "url": "https://helm.sh/docs/helm/helm/"}
+    ],
+    "challenges": [
+      {
+        "text": "Create a deployment called api with 3 replicas of nginx:1.31, then expose it on port 80.",
+        "hint": "kubectl create deployment api --image=nginx:1.31 --replicas=3"
+      },
+      {
+        "text": "Break it on purpose: set the api image to a tag that does not exist and watch the pods. Then roll back.",
+        "hint": "kubectl set image deployment/api nginx=nginx:does-not-exist"
+      },
+      {
+        "text": "Install the demo chart twice under different release names with different replica counts.",
+        "hint": "helm install blue /charts/demo --set replicaCount=2"
+      },
+      {
+        "text": "Find which node each pod runs on, then delete one pod and see where its replacement lands.",
+        "hint": "kubectl get pods -o wide"
+      },
+      {
+        "text": "Run `helm template` with --set image.tag=1.31 and spot where the tag appears in the YAML.",
+        "hint": "helm template demo /charts/demo --set image.tag=1.31"
+      },
+      {
+        "text": "Run a Job that prints the date, then read its logs.",
+        "hint": "kubectl create job now --image=busybox:1.38 -- date"
+      },
+      {
+        "text": "Cordon a node, scale a deployment up, and check that no new pod lands on it. Then uncordon it.",
+        "hint": "kubectl cordon k3d-k8s-lab-agent-0"
+      },
+      {
+        "text": "Install the demo chart, then put an HTTPRoute (see lesson 21) in front of its Service and curl it from a pod.",
+        "hint": "kubectl api-resources --api-group=gateway.networking.k8s.io"
+      }
+    ]
+  }
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>k8s lab</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="logo" href="#/">☸ <span>k8s</span>&nbsp;lab</a>
+  <nav><a href="#/" id="nav-home">Home</a><a href="#/lab" id="nav-lab">Labs</a></nav>
+  <div id="status"><i></i><span>connecting…</span></div>
+</header>
+
+<main id="home">
+  <section class="hero">
+    <h1>Learn Kubernetes &amp; Helm <em>by doing</em></h1>
+    <p>A hands-on lab that runs on your own laptop. Type real <code>kubectl</code> and <code>helm</code> commands against a real k3d cluster and watch pods, ReplicaSets and Services react live.</p>
+    <a class="btn big" href="#/lab">Start the labs →</a>
+  </section>
+  <section class="cards">
+    <div class="card c1"><h3>🎯 Who is this for?</h3><p>Engineers who are new to Kubernetes or Helm, or who want a safe place to build intuition: developers, QA, support, and anyone who has copied <code>kubectl</code> commands without knowing what they do.</p></div>
+    <div class="card c2"><h3>🧪 What is it?</h3><p>A guided, Katacoda-style lab. Each lesson has short explanations and commands you copy into the built-in terminal. No slides, no simulations: the cluster is real, and disposable.</p></div>
+    <div class="card c3"><h3>👀 See what happens</h3><p>An animated view shows each command travelling from your terminal through the API server to the nodes, and the cluster diagram updates as pods start, scale and terminate.</p></div>
+    <div class="card c4"><h3>🧭 How it works</h3><p>Copy a command, paste it in the terminal, press Enter. Finish with the Playground to experiment freely. When you are done, <code>make down</code> removes everything.</p></div>
+  </section>
+  <p class="foot">Nothing here touches a real environment: the lab only talks to the local k3d cluster.</p>
+</main>
+
+<div id="lab" hidden>
+  <aside>
+    <div class="side-head">
+      <div id="progress"><div></div></div>
+      <small id="progress-text"></small>
+      <div class="side-actions"><button id="expand">Expand all</button><button id="collapse">Collapse all</button></div>
+      <input id="search" type="search" placeholder="🔍 Search lessons (e.g. rollback, secret)" autocomplete="off">
+    </div>
+    <div id="lessons"></div>
+  </aside>
+
+  <div id="work">
+    <div id="flow"></div>
+    <div id="why"></div>
+    <div id="viz">
+      <h2>Cluster</h2>
+      <div id="changes" hidden></div>
+      <div id="legend"><span><i class="g"></i>Running</span><span><i class="a"></i>Starting</span><span><i class="d"></i>Running but not ready</span><span><i class="b"></i>Completed</span><span><i class="r"></i>Error</span><span>Each colour of pod is a different app</span></div>
+      <div id="nodes"></div>
+      <div id="unsched" hidden><h3>⏳ Waiting to be scheduled</h3><div class="pods"></div></div>
+      <div class="two">
+        <div><h2>Workloads &amp; Jobs</h2><div id="deps" class="stack"></div></div>
+        <div><h2>Network &amp; Storage</h2><div id="svcs" class="stack"></div></div>
+      </div>
+    </div>
+    <div id="term">
+      <div id="term-bar">
+        <span>Terminal</span>
+        <small id="allowed"></small>
+        <button id="reset" title="Remove everything the lessons created and start clean">↺ Reset cluster</button><button id="paste">📋 Paste</button><button id="go">▶ Go</button>
+      </div>
+      <pre id="out">Copy a command from the left, paste it here (⌘/Ctrl+V or the Paste button) and press Enter or Go.
+Tip: type <b>clear</b> and press Enter to empty the terminal.
+</pre>
+      <div id="line"><span>$</span><input id="in" autocomplete="off" spellcheck="false" placeholder="kubectl get nodes   (type clear to empty the terminal)"></div>
+    </div>
+  </div>
+</div>
+<div id="tip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
