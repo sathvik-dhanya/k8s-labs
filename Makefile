@@ -4,6 +4,7 @@ GATEWAY_API := v1.7.0
 TRAEFIK_CHART := 43.2.0
 
 BROWSER ?= firefox
+SIZE ?= large
 
 .PHONY: help up forward down check-tools check-lessons check-ui
 
@@ -19,19 +20,19 @@ help:
 	@echo ""
 	@echo "Typical session: make up, then make forward, open http://localhost:8080, and when done make down."
 
-# Runs every lesson command against the running lab (needs `make up` first). Takes ~10 min. Usage: make check-lessons [ARGS="12 16 -v"]
+# Runs every lesson command against the running lab (needs `make up` first). Takes ~15 min. Usage: make check-lessons [ARGS="12 16 -v"]
 check-lessons:
 	@kubectl --context k3d-$(CLUSTER) port-forward svc/k8s-lab 18080:8080 >/dev/null 2>&1 & pf=$$!; \
 	trap "kill $$pf" EXIT; sleep 3; \
 	LAB_URL=http://localhost:18080 python3 scripts/check_lessons.py $(ARGS)
 
-# Browser smoke test of the UI with Playwright + Chrome (needs `make up` first). Installs Playwright into .venv-ui
+# Browser smoke test of the UI with Playwright (needs `make up` first). Usage: make check-ui [BROWSER=firefox|chrome] [SIZE=large|small]
 check-ui:
 	@test -x .venv-ui/bin/python || (python3 -m venv .venv-ui && .venv-ui/bin/pip install -q playwright)
-	@if [ "$(BROWSER)" = "firefox" ]; then .venv-ui/bin/python -m playwright install firefox >/dev/null; fi
+	@if [ "$(BROWSER)" != "chrome" ]; then .venv-ui/bin/python -m playwright install $(BROWSER) >/dev/null; fi
 	@kubectl --context k3d-$(CLUSTER) port-forward svc/k8s-lab 18080:8080 >/dev/null 2>&1 & pf=$$!; \
 	trap "kill $$pf" EXIT; sleep 3; \
-	LAB_URL=http://localhost:18080 BROWSER=$(BROWSER) .venv-ui/bin/python scripts/check_ui.py
+	LAB_URL=http://localhost:18080 BROWSER=$(BROWSER) SIZE=$(SIZE) .venv-ui/bin/python scripts/check_ui.py
 
 # Verifies required CLIs are installed and Docker is running (runs automatically before `make up`)
 check-tools:

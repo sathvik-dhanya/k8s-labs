@@ -1,4 +1,7 @@
-"""Runs every lesson command through the lab API, saving editor files as a learner would.
+"""Runs every lesson the way the UI does: clean cluster, lesson setup, every command, then cleanup.
+
+Each lesson runs in isolation, so this proves that each lesson's prerequisites are in place and that
+cleanup leaves nothing behind. Editor files are saved as a learner would.
 
 Usage: check_lessons.py [FIRST [LAST]] [-v]
 Needs the lab reachable (default http://localhost:8080, override with LAB_URL).
@@ -28,7 +31,15 @@ fails = []
 for n, lesson in enumerate(lessons, 1):
     if not first <= n <= last:
         continue
-    print(f"\n=== {lesson['title']}")
+    print(f"\n=== {n}. {lesson['title']}")
+    # exactly what the UI does when a lesson opens: clean slate, then the lesson's own prerequisites
+    post("/api/reset", {})
+    for cmd in lesson.get("setup", {}).get("cmds", []):
+        res = post("/api/run", {"cmd": cmd})
+        print(("  FAIL setup: " if res["code"] else "  setup ") + cmd[:100])
+        if res["code"]:
+            fails.append("setup: " + cmd)
+            print("       " + res["output"].strip()[:200])
     for step in lesson["steps"]:
         if "file" in step:
             text = step["content"]
@@ -53,11 +64,20 @@ for n, lesson in enumerate(lessons, 1):
         print(("  FAIL " if bad else "  ok   ") + cmd[:110])
         if bad or verbose:
             for line in res["output"].strip().splitlines()[: 12 if bad else 6]:
-                print("       " + line[:150])
+                print("       " + line[-300:])
         if any(k in cmd for k in SETTLE):
             time.sleep(4)
         if "get hpa" in cmd or "describe hpa" in cmd:
             time.sleep(15)
+    # what the UI does when a lesson is left: clean up, and prove nothing is left behind
+    post("/api/reset", {})
+    left = json.load(urllib.request.urlopen(BASE + "/api/state"))
+    mess = [f"{k}:{x['name']}" for k in ("pods", "deployments", "services", "jobs", "cronjobs", "pvcs", "hpas", "gateways", "routes", "daemonsets", "statefulsets", "netpols", "pdbs") for x in left[k]]
+    if mess:
+        fails.append(f"cleanup after lesson {n}")
+        print("  FAIL cleanup left behind: " + ", ".join(mess))
+    else:
+        print("  clean ")
 
 print(f"\n{len(fails)} failed")
 sys.exit(1 if fails else 0)
