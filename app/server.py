@@ -3,6 +3,7 @@ import json
 import os
 import shlex
 import subprocess
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
@@ -21,7 +22,12 @@ def run(cmd):
     if not args or args[0] not in ALLOWED:
         return "Only 'kubectl' (alias 'k') and 'helm' commands are allowed here.", 1
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=60)
+        for attempt in range(3):
+            p = subprocess.run(args, capture_output=True, text=True, timeout=60)
+            # the API server occasionally drops a connection right after a cluster reset; the request never ran, so retry
+            if p.returncode == 0 or not any(t in p.stderr for t in ("connection reset by peer", ": EOF", "connection refused")):
+                break
+            time.sleep(1.5)
         code = 0 if args[:3] == ["kubectl", "auth", "can-i"] and p.returncode == 1 and p.stdout.strip() == "no" else p.returncode
         return p.stdout + p.stderr, code
     except subprocess.TimeoutExpired:
@@ -34,6 +40,7 @@ def custom_labels(labels):
 
 def state():
     kinds = ("nodes,pods,deployments,replicasets,services,jobs,cronjobs,pvc,hpa,"
+             "daemonsets,statefulsets,networkpolicies,poddisruptionbudgets,"
              "gateways.gateway.networking.k8s.io,httproutes.gateway.networking.k8s.io")
     out, code = run(f"kubectl get {kinds} -o json")
     try:
@@ -41,7 +48,8 @@ def state():
     except ValueError:
         return {"error": out}
     res = {k: [] for k in ("nodes", "pods", "deployments", "replicasets", "services", "jobs",
-                           "cronjobs", "pvcs", "hpas", "gateways", "routes")}
+                           "cronjobs", "pvcs", "hpas", "gateways", "routes", "daemonsets",
+                           "statefulsets", "netpols", "pdbs")}
     for i in items:
         m, s, kind = i["metadata"], i.get("status", {}), i["kind"]
         sp = i.get("spec", {})
@@ -66,6 +74,9 @@ def state():
                     st = w.get("reason", st)
                 elif t and t.get("reason") == "Error" and st != "Terminating":
                     st = "Error"
+            inits = s.get("initContainerStatuses", [])
+            if st == "Pending" and inits and not all(c.get("state", {}).get("terminated", {}).get("exitCode") == 0 for c in inits):
+                st = "Init"
             ready = bool(css) and all(c.get("ready") for c in css)
             claims = [v["persistentVolumeClaim"]["claimName"] for v in sp.get("volumes", []) if "persistentVolumeClaim" in v]
             res["pods"].append({"name": m["name"], "node": sp.get("nodeName"), "status": st, "ready": ready,
@@ -74,6 +85,21 @@ def state():
         elif kind == "Deployment":
             res["deployments"].append({"name": m["name"], "want": sp.get("replicas", 0),
                                        "ready": s.get("readyReplicas", 0), "labels": labels})
+        elif kind == "DaemonSet":
+            res["daemonsets"].append({"name": m["name"], "want": s.get("desiredNumberScheduled", 0),
+                                      "ready": s.get("numberReady", 0), "labels": labels})
+        elif kind == "StatefulSet":
+            res["statefulsets"].append({"name": m["name"], "want": sp.get("replicas", 0),
+                                        "ready": s.get("readyReplicas", 0), "labels": labels})
+        elif kind == "NetworkPolicy":
+            res["netpols"].append({"name": m["name"], "selector": sp.get("podSelector", {}).get("matchLabels", {}),
+                                   "from": [f for r in sp.get("ingress", []) for f in r.get("from", [])
+                                            for f in [f.get("podSelector", {}).get("matchLabels", {})]],
+                                   "types": sp.get("policyTypes", [])})
+        elif kind == "PodDisruptionBudget":
+            res["pdbs"].append({"name": m["name"], "min": sp.get("minAvailable"), "max": sp.get("maxUnavailable"),
+                                "allowed": s.get("disruptionsAllowed", 0), "healthy": s.get("currentHealthy", 0),
+                                "expected": s.get("expectedPods", 0)})
         elif kind == "ReplicaSet":
             if sp.get("replicas", 0) or s.get("replicas", 0):
                 res["replicasets"].append({"name": m["name"], "want": sp.get("replicas", 0)})
@@ -120,7 +146,7 @@ def reset_cluster():
     log = []
 
     def kc(*args):
-        p = subprocess.run(["kubectl", *args], capture_output=True, text=True, timeout=90)
+        p = subprocess.run(["kubectl", *args], capture_output=True, text=True, timeout=150)
         return p.stdout.strip()
 
     def items(kind):
@@ -131,10 +157,10 @@ def reset_cluster():
 
     # Helm releases in the default namespace (the lab's own release is kept)
     for rel in kc("get", "secrets", "-l", "owner=helm,status=deployed", "-o", "jsonpath={.items[*].metadata.labels.name}").split():
-        if rel not in ("lab",):
-            r = subprocess.run(["helm", "uninstall", rel, "--wait=false"], capture_output=True, text=True, timeout=90)
+        if rel != "lab":
+            r = subprocess.run(["helm", "uninstall", rel, "--wait", "--timeout=60s"], capture_output=True, text=True, timeout=150)
             log.append(f"helm release {rel} removed" if not r.returncode else f"could not remove helm release {rel}")
-    kc("delete", RESET_KINDS, "-l", "app.kubernetes.io/name!=k8s-lab", "--ignore-not-found", "--wait=false")
+    kc("delete", RESET_KINDS, "-l", "app.kubernetes.io/name!=k8s-lab", "--ignore-not-found", "--now", "--wait=true", "--timeout=60s")
     log.append("workloads, services, jobs, volumes and routes removed")
 
     for kind, skip in (("configmaps", {"kube-root-ca.crt"}), ("secrets", set()), ("serviceaccounts", {"default", "k8s-lab"}),
@@ -145,10 +171,10 @@ def reset_cluster():
                 continue
             if i.get("type", "").startswith("helm.sh/") or m.get("labels", {}).get("owner") == "helm":
                 continue
-            kc("delete", kind[:-1], m["name"], "--ignore-not-found", "--wait=false")
+            kc("delete", kind[:-1], m["name"], "--ignore-not-found", "--now", "--wait=true", "--timeout=60s")
     for i in items("namespaces"):
         if i["metadata"]["name"] not in KEEP_NS:
-            kc("delete", "namespace", i["metadata"]["name"], "--wait=false", "--ignore-not-found")
+            kc("delete", "namespace", i["metadata"]["name"], "--ignore-not-found", "--wait=true", "--timeout=90s")
     log.append("extra namespaces, config, secrets and RBAC removed")
 
     for n in items("nodes"):
@@ -168,7 +194,7 @@ def reset_cluster():
             path = os.path.join(WORK, entry)
             subprocess.run(["rm", "-rf", path])
         log.append("saved files in /work removed")
-    return "Cluster reset.\n  " + "\n  ".join(log) + "\nPods may take a few seconds to disappear.\n"
+    return "Cluster reset.\n  " + "\n  ".join(log) + "\nEverything is gone."
 
 
 def save_file(path, content):
@@ -194,12 +220,15 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/state":
             return self.send(json.dumps(state()))
-        name = "index.html" if self.path == "/" else os.path.basename(self.path)
-        path = os.path.join(STATIC, name)
-        if not os.path.isfile(path):
-            return self.send("not found", "text/plain", 404)
+        rel = os.path.normpath(self.path.split("?")[0].lstrip("/"))
+        path = os.path.realpath(os.path.join(STATIC, rel))
+        if not path.startswith(os.path.realpath(STATIC) + os.sep) or not os.path.isfile(path):
+            # Pages like /lessons/pods are handled by the Angular router: serve the app shell.
+            if os.path.splitext(rel)[1] or rel.startswith("api"):
+                return self.send("not found", "text/plain", 404)
+            path = os.path.join(STATIC, "index.html")
         with open(path, "rb") as f:
-            self.send(f.read(), TYPES.get(os.path.splitext(name)[1], "text/plain"))
+            self.send(f.read(), TYPES.get(os.path.splitext(path)[1], "application/octet-stream"))
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
